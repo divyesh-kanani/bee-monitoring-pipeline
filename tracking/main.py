@@ -53,6 +53,20 @@ def run_pipeline(config: dict[str, Any]) -> dict[str, Any]:
     detection_config = config["detection"]
     tracking_config = config["tracking"]
     video_config = config["video"]
+    visualization_config = config.get("visualization", {})
+    if not isinstance(visualization_config, dict):
+        raise ValueError("Configuration section 'visualization' must be a mapping.")
+    trajectory_config = visualization_config.get("trajectories", {})
+    if not isinstance(trajectory_config, dict):
+        raise ValueError("'visualization.trajectories' must be a mapping.")
+    trajectories_enabled = trajectory_config.get("enabled", True)
+    if not isinstance(trajectories_enabled, bool):
+        raise ValueError("'visualization.trajectories.enabled' must be true or false.")
+    trail_length = trajectory_config.get("previous_frames", 20)
+    if isinstance(trail_length, bool) or not isinstance(trail_length, int) or trail_length < 1:
+        raise ValueError(
+            "'visualization.trajectories.previous_frames' must be a positive integer."
+        )
     if float(detection_config["confidence_threshold"]) > float(
         tracking_config["low_detection_threshold"]
     ):
@@ -91,6 +105,7 @@ def run_pipeline(config: dict[str, Any]) -> dict[str, Any]:
     frame_count = 0
     detection_count = 0
     tracks_by_id: dict[int, dict[str, int]] = {}
+    trajectory_history = {} if trajectories_enabled else None
     started = time.perf_counter()
     completed = False
 
@@ -115,7 +130,12 @@ def run_pipeline(config: dict[str, Any]) -> dict[str, Any]:
                 record["last_frame"] = frame_count
                 record["frames_tracked"] += 1
 
-            annotated = draw_tracks(frame, tracks)
+            annotated = draw_tracks(
+                frame,
+                tracks,
+                trajectory_history,
+                trail_length,
+            )
             writer.write(annotated)
             frame_count += 1
 

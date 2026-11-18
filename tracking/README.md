@@ -30,6 +30,14 @@ The pipeline writes an H.264 MP4 and a JSON summary under
 desired, then set `video.input_path` in the configuration. The output FPS
 defaults to the source video's FPS.
 
+## Movement trails
+
+The tracked output draws a thin, track-coloured movement trail by default. In
+`config.yaml`, set `visualization.trajectories.enabled` to `false` to disable
+trails, or change `visualization.trajectories.previous_frames` to adjust how
+many earlier frame positions are retained. A track's trail is cleared when it
+is missing from a frame, so it will not be drawn across detection gaps.
+
 ## Models
 
 - **YOLO:** set `detection.model_type: YOLO` and point `weights` at a `.pt`

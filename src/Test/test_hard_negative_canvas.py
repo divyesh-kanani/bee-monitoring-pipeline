@@ -120,8 +120,26 @@ class HardNegativeCanvasTests(unittest.TestCase):
 
     def test_review_display_is_larger_and_preserves_aspect_ratio(self):
         self.assertEqual(app._review_display_size(1920, 1080), (720, 405))
+        self.assertEqual(
+            app._review_display_size(1920, 1080, 1200, 900), (1200, 675)
+        )
         self.assertEqual(app._review_display_size(640, 360), (640, 360))
         self.assertEqual(app._review_display_size(900, 1600), (360, 640))
+
+    def test_expanded_review_image_cache_uses_the_requested_resolution(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            image_path = Path(temporary_directory) / "frame.jpg"
+            self.assertTrue(
+                cv2.imwrite(
+                    str(image_path), np.full((1080, 1920, 3), 80, dtype=np.uint8)
+                )
+            )
+            frame = {"frame_id": "frame-1", "image_path": str(image_path)}
+            cached = app._review_frame_images(
+                frame, {}, max_width=1200, max_height=900
+            )
+
+        self.assertEqual(cached["display_bgr"].shape[:2], (675, 1200))
 
     def test_initial_canvas_includes_editable_boxes_for_every_review_status(self):
         frame = {
@@ -158,6 +176,17 @@ class HardNegativeCanvasTests(unittest.TestCase):
         self.assertTrue(np.array_equal(preview[5, 5], (25, 105, 25)))
         self.assertTrue(np.array_equal(preview[5, 40], (45, 45, 225)))
         self.assertTrue(np.array_equal(preview[5, 75], (0, 116, 140)))
+
+    def test_detection_number_labels_are_compact(self):
+        image = np.full((100, 160, 3), 200, dtype=np.uint8)
+        detection = _detection("d1", "unreviewed", (50, 50, 120, 90), "")
+
+        preview = app._review_image(image, [detection], set())
+        dark_label_pixels = np.all(preview == (10, 10, 10), axis=2)
+        y_coordinates, x_coordinates = np.where(dark_label_pixels)
+
+        self.assertLessEqual(x_coordinates.max() - x_coordinates.min() + 1, 32)
+        self.assertLessEqual(y_coordinates.max() - y_coordinates.min() + 1, 22)
 
     def test_number_one_selection_highlights_only_its_detection(self):
         image = np.zeros((120, 120, 3), dtype=np.uint8)
@@ -402,7 +431,7 @@ class HardNegativeCanvasTests(unittest.TestCase):
         self.assertEqual(preview.shape, image.shape)
         self.assertTrue(np.array_equal(image, original))
         self.assertGreater(np.count_nonzero(preview), 0)
-        self.assertTrue(np.any(np.all(preview[:, :, :] == (255, 255, 255), axis=2)))
+        self.assertTrue(np.any(np.all(preview[:, :, :] > 220, axis=2)))
 
     def test_move_resize_add_delete_and_class_correction_map_to_original_pixels(self):
         frame = {

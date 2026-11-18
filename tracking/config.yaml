@@ -20,3 +20,8 @@ video:
   output_path: tracking/output_videos/RIMG0006_tracked.mp4 # Relative to the repository root
   display: false # Show the annotated video in a window
   output_fps: null # Null preserves the source video FPS
+
+visualization:
+  trajectories:
+    enabled: true # Draw each track's recent movement trail
+    previous_frames: 20 # Number of previous frame positions to show

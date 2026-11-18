@@ -220,6 +220,50 @@ class HardNegativeAppTests(unittest.TestCase):
                 self.assertTrue(any(button.label == "#1 ○" for button in app.button))
                 self.assertTrue(any(button.label == "#2 ○" for button in app.button))
                 self.assertTrue(
+                    any(button.label == "Show side-by-side frames" for button in app.button)
+                )
+                self.assertTrue(
+                    any(button.label == "Open full-screen image" for button in app.button)
+                )
+                next(
+                    button
+                    for button in app.button
+                    if button.label == "Show side-by-side frames"
+                ).click().run(timeout=30)
+                self.assertFalse(app.exception)
+                self.assertTrue(
+                    any(button.label == "Expand detected frame" for button in app.button)
+                )
+                next(
+                    button
+                    for button in app.button
+                    if button.label == "Expand detected frame"
+                ).click().run(timeout=30)
+                self.assertFalse(app.exception)
+                next(
+                    button
+                    for button in app.button
+                    if button.label == "Open full-screen image"
+                ).click().run(timeout=30)
+                self.assertFalse(app.exception)
+                canvas_revision_key = f"{session_id}:video-a_000000010:canvas_revision"
+                next(
+                    button for button in app.button if button.label == "＋ Add insect"
+                ).click().run(timeout=30)
+                self.assertFalse(app.exception)
+                self.assertEqual(
+                    app.session_state[
+                        f"{session_id}:video-a_000000010:draw_mode"
+                    ],
+                    "add",
+                )
+                self.assertEqual(app.session_state[canvas_revision_key], 1)
+                next(
+                    button for button in app.button if button.label == "Edit boxes"
+                ).click().run(timeout=30)
+                self.assertFalse(app.exception)
+                self.assertEqual(app.session_state[canvas_revision_key], 2)
+                self.assertTrue(
                     any("CSV" in button.label for button in app.download_button)
                 )
                 self.assertTrue(

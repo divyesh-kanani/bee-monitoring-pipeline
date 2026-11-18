@@ -307,15 +307,25 @@ def _stage_detection_decision(
         statuses[detection_id] = status
 
 
-def _review_display_size(image_width: int, image_height: int) -> tuple[int, int]:
+def _review_display_size(
+    image_width: int,
+    image_height: int,
+    max_width: int = 720,
+    max_height: int = 640,
+) -> tuple[int, int]:
     if image_width <= 0 or image_height <= 0:
         raise ValueError("Image dimensions must be positive.")
-    scale = min(1.0, 720 / image_width, 640 / image_height)
+    if max_width <= 0 or max_height <= 0:
+        raise ValueError("Maximum display dimensions must be positive.")
+    scale = min(1.0, max_width / image_width, max_height / image_height)
     return max(1, round(image_width * scale)), max(1, round(image_height * scale))
 
 
 def _review_frame_images(
-    frame: dict[str, Any], cache: dict[str, Any]
+    frame: dict[str, Any],
+    cache: dict[str, Any],
+    max_width: int = 720,
+    max_height: int = 640,
 ) -> dict[str, Any] | None:
     image_path = Path(frame["image_path"])
     if not image_path.is_file():
@@ -326,6 +336,8 @@ def _review_frame_images(
         str(image_path),
         stat.st_mtime_ns,
         stat.st_size,
+        max_width,
+        max_height,
     )
     cached = cache.get("entry")
     if isinstance(cached, dict) and cached.get("token") == cache_token:
@@ -335,7 +347,7 @@ def _review_frame_images(
     if image is None:
         return None
     height, width = image.shape[:2]
-    display_size = _review_display_size(width, height)
+    display_size = _review_display_size(width, height, max_width, max_height)
     display_bgr = cv2.resize(image, display_size, interpolation=cv2.INTER_AREA)
     entry = {
         "token": cache_token,
@@ -853,10 +865,10 @@ def _review_image(
         cv2.rectangle(preview, (x1, y1), (x2, y2), color, 4 if selected else 1)
         label = f"#{number}"
         (text_width, text_height), baseline = cv2.getTextSize(
-            label, cv2.FONT_HERSHEY_SIMPLEX, 0.65, 2
+            label, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 1
         )
-        label_width = text_width + 14
-        label_height = text_height + baseline + 10
+        label_width = text_width + 10
+        label_height = text_height + baseline + 7
         candidates = [
             (x1, y1 - label_height),
             (x1, y1),
@@ -903,14 +915,19 @@ def _review_image(
         cv2.putText(
             preview,
             label,
-            (label_left + 7, label_top + text_height + 5),
+            (label_left + 5, label_top + text_height + 3),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.65,
+            0.48,
             (255, 255, 255),
-            2,
+            1,
             cv2.LINE_AA,
         )
     return preview
+
+
+@st.dialog("Full-resolution detected frame", width="large")
+def _show_full_resolution_review(image: Image.Image) -> None:
+    st.image(image, use_container_width=True)
 
 
 def _canvas_box(
@@ -1114,8 +1131,22 @@ def _render_review_stage(session_id: str, state: dict[str, Any]) -> None:
         st.rerun()
 
     frame = frames[frame_index]
+    expanded_key = f"{session_id}:{frame['frame_id']}:expanded_review"
+    expanded_view = bool(st.session_state.get(expanded_key, True))
+    if st.button(
+        "Show side-by-side frames" if expanded_view else "Expand detected frame",
+        key=f"{session_id}:{frame['frame_id']}:toggle_review_size",
+    ):
+        st.session_state[expanded_key] = not expanded_view
+        st.rerun()
+
     image_cache = st.session_state.setdefault(f"{session_id}:review_image", {})
-    cached_images = _review_frame_images(frame, image_cache)
+    cached_images = _review_frame_images(
+        frame,
+        image_cache,
+        max_width=1200 if expanded_view else 720,
+        max_height=900 if expanded_view else 640,
+    )
     if cached_images is None:
         st.error(f"Could not read saved frame: {frame['image_path']}")
         return
@@ -1174,13 +1205,31 @@ def _render_review_stage(session_id: str, state: dict[str, Any]) -> None:
     review_display = Image.fromarray(
         cv2.cvtColor(review_preview, cv2.COLOR_BGR2RGB)
     )
-    original_column, annotated_column = st.columns(2)
-    original_column.caption(
-        f"Original · frame {frame['frame_number']} · "
-        f"{frame['timestamp_seconds']:.2f}s"
-    )
-    original_column.image(original_display, width=canvas_width)
+    if expanded_view:
+        annotated_column = st.container()
+        with st.expander(
+            f"Show original frame · {frame['frame_number']} · "
+            f"{frame['timestamp_seconds']:.2f}s"
+        ):
+            st.image(original_display, use_container_width=True)
+    else:
+        original_column, annotated_column = st.columns(2)
+        original_column.caption(
+            f"Original · frame {frame['frame_number']} · "
+            f"{frame['timestamp_seconds']:.2f}s"
+        )
+        original_column.image(original_display, width=canvas_width)
     annotated_column.caption("Detected · all numbered boxes")
+    if annotated_column.button(
+        "Open full-screen image",
+        key=f"{session_id}:{frame['frame_id']}:fullscreen",
+    ):
+        full_resolution_preview = _review_image(
+            image, detections, selected_ids, staged_statuses
+        )
+        _show_full_resolution_review(
+            Image.fromarray(cv2.cvtColor(full_resolution_preview, cv2.COLOR_BGR2RGB))
+        )
     click_revision_key = f"{session_id}:{frame['frame_id']}:click_revision"
     click_revision = int(st.session_state.get(click_revision_key, 0))
     with annotated_column:
@@ -1344,16 +1393,18 @@ def _render_review_stage(session_id: str, state: dict[str, Any]) -> None:
     drawing_mode_key = f"{session_id}:{frame['frame_id']}:draw_mode"
     if drawing_mode_key not in st.session_state:
         st.session_state[drawing_mode_key] = "edit"
+    revision_key = f"{session_id}:{frame['frame_id']}:canvas_revision"
     tool_columns = st.columns([1, 1, 2])
     if tool_columns[0].button("＋ Add insect", key=f"{session_id}:{frame['frame_id']}:add_insect"):
         st.session_state[drawing_mode_key] = "add"
+        st.session_state[revision_key] = int(st.session_state.get(revision_key, 0)) + 1
         st.rerun()
     if tool_columns[1].button("Edit boxes", key=f"{session_id}:{frame['frame_id']}:edit_boxes"):
         st.session_state[drawing_mode_key] = "edit"
+        st.session_state[revision_key] = int(st.session_state.get(revision_key, 0)) + 1
         st.rerun()
     drawing_mode_label = st.session_state[drawing_mode_key]
     draft_key = f"{session_id}:{frame['frame_id']}:canvas_draft"
-    revision_key = f"{session_id}:{frame['frame_id']}:canvas_revision"
     revision = int(st.session_state.get(revision_key, 0))
     previous_drawing = st.session_state.get(draft_key)
     drawing = previous_drawing if isinstance(previous_drawing, dict) else initial_drawing
@@ -1388,7 +1439,10 @@ def _render_review_stage(session_id: str, state: dict[str, Any]) -> None:
             initial_drawing=drawing,
             update_streamlit=True,
             display_toolbar=False,
-            key=f"{session_id}:{frame['frame_id']}:canvas:{revision}",
+            key=(
+                f"{session_id}:{frame['frame_id']}:canvas:"
+                f"{drawing_mode_label}:{revision}"
+            ),
         )
 
     result_drawing = getattr(canvas_result, "json_data", None)

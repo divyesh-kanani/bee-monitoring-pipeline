@@ -1,7 +1,9 @@
 """Video input/output helpers and tracked-detection visualization."""
 
+from collections import deque
 import subprocess
 from pathlib import Path
+from typing import Deque
 
 import cv2
 import imageio_ffmpeg
@@ -81,8 +83,46 @@ def encode_h264(source: Path, destination: Path) -> None:
         raise OSError(f"Could not encode an H.264 MP4: {details}") from error
 
 
-def draw_tracks(frame: np.ndarray, tracks: list[TrackedDetection]) -> np.ndarray:
+def draw_tracks(
+    frame: np.ndarray,
+    tracks: list[TrackedDetection],
+    trajectory_history: dict[int, Deque[tuple[int, int]]] | None = None,
+    trail_length: int = 20,
+) -> np.ndarray:
+    if trajectory_history is not None and (
+        isinstance(trail_length, bool)
+        or not isinstance(trail_length, int)
+        or trail_length < 1
+    ):
+        raise ValueError("Trajectory trail length must be a positive integer.")
+
     annotated = frame.copy()
+    if trajectory_history is not None:
+        active_ids = {track.tracker_id for track in tracks}
+        for tracker_id in trajectory_history.keys() - active_ids:
+            del trajectory_history[tracker_id]
+
+        for track in tracks:
+            x1, y1, x2, y2 = track.xyxy
+            center = (int(round((x1 + x2) / 2)), int(round((y1 + y2) / 2)))
+            points = trajectory_history.get(track.tracker_id)
+            if points is None or points.maxlen != trail_length + 1:
+                points = deque(maxlen=trail_length + 1)
+                trajectory_history[track.tracker_id] = points
+            points.append(center)
+
+        for track in tracks:
+            points = trajectory_history[track.tracker_id]
+            if len(points) > 1:
+                cv2.polylines(
+                    annotated,
+                    [np.asarray(points, dtype=np.int32)],
+                    isClosed=False,
+                    color=_track_color(track.tracker_id),
+                    thickness=1,
+                    lineType=cv2.LINE_AA,
+                )
+
     for track in tracks:
         x1, y1, x2, y2 = (int(round(value)) for value in track.xyxy)
         color = _track_color(track.tracker_id)

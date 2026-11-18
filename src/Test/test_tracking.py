@@ -4,7 +4,8 @@ from typing import Any
 import numpy as np
 
 from tracking.detector import Detection, Detector
-from tracking.tracker import Tracker
+from tracking.tracker import TrackedDetection, Tracker
+from tracking.video_utils import _track_color, draw_tracks
 
 
 def _tracker() -> Tracker:
@@ -75,3 +76,47 @@ def test_rfdetr_adapter_normalizes_predictions() -> None:
     assert detector.detect(frame) == [
         Detection((1.0, 2.0, 20.0, 25.0), 0.85, 0, "bee")
     ]
+
+
+def _tracked(tracker_id: int, center_x: int, center_y: int = 20) -> TrackedDetection:
+    return TrackedDetection(
+        xyxy=(center_x - 2, center_y - 2, center_x + 2, center_y + 2),
+        confidence=0.9,
+        class_id=0,
+        class_name="bee",
+        tracker_id=tracker_id,
+        detection_index=0,
+    )
+
+
+def test_draw_tracks_keeps_independent_short_trajectories_in_track_color() -> None:
+    history = {}
+    frame = np.zeros((48, 64, 3), dtype=np.uint8)
+    tracks = [_tracked(1, 10), _tracked(2, 10, 30)]
+
+    draw_tracks(frame, tracks, history, trail_length=2)
+    annotated = draw_tracks(
+        frame,
+        [_tracked(1, 30), _tracked(2, 30, 30)],
+        history,
+        trail_length=2,
+    )
+
+    assert len(history[1]) == len(history[2]) == 2
+    assert np.allclose(annotated[20, 20], _track_color(1), atol=30)
+    assert np.allclose(annotated[30, 20], _track_color(2), atol=30)
+
+
+def test_draw_tracks_limits_history_and_drops_tracks_missing_from_a_frame() -> None:
+    history = {}
+    frame = np.zeros((48, 64, 3), dtype=np.uint8)
+    draw_tracks(frame, [_tracked(1, 10)], history, trail_length=2)
+    draw_tracks(frame, [_tracked(1, 20)], history, trail_length=2)
+    draw_tracks(frame, [_tracked(1, 30)], history, trail_length=2)
+    draw_tracks(frame, [_tracked(1, 40)], history, trail_length=2)
+    assert list(history[1]) == [(20, 20), (30, 20), (40, 20)]
+
+    draw_tracks(frame, [], history, trail_length=2)
+    assert history == {}
+    draw_tracks(frame, [_tracked(1, 40)], history, trail_length=2)
+    assert list(history[1]) == [(40, 20)]

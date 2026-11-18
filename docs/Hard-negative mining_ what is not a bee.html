@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hard-negative mining: teaching a model what is not a bee</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Source+Sans+3:wght@400;600&display=swap">
+<style>
+:root{--bg:#eef2ec;--surface:#fbfcfa;--ink:#18271f;--muted:#5a6b61;--line:#cfd9cf;--honey:#e8a317;--honey-soft:#fbefcf;--no:#b8402c;--no-soft:#f8e0da;--yes:#2b7a4b;--yes-soft:#d9eee0;--code:#14201a;--codeink:#dff0e4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101914;--surface:#17231c;--ink:#e6efe8;--muted:#9bb0a3;--line:#2c3d33;--honey:#f0b429;--honey-soft:#3a2f12;--no:#ef8a76;--no-soft:#3b1e18;--yes:#6fcf93;--yes-soft:#193526;--code:#0a110d;--codeink:#dff0e4}}
+:root[data-theme="dark"]{--bg:#101914;--surface:#17231c;--ink:#e6efe8;--muted:#9bb0a3;--line:#2c3d33;--honey:#f0b429;--honey-soft:#3a2f12;--no:#ef8a76;--no-soft:#3b1e18;--yes:#6fcf93;--yes-soft:#193526;--code:#0a110d;--codeink:#dff0e4}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.6 "Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:860px;margin:0 auto;padding:0 20px 80px}
+h1,h2,h3{font-family:"Bricolage Grotesque","Trebuchet MS",system-ui,sans-serif;line-height:1.1;margin:0}
+h1{font-size:clamp(2.2rem,6vw,3.6rem);font-weight:800;letter-spacing:-.02em;max-width:16ch}
+h2{font-size:1.8rem;font-weight:700;margin-bottom:12px}
+h3{font-size:1.1rem;font-weight:700;margin-bottom:4px}
+p{max-width:68ch;margin:0 0 14px}
+section{padding-top:56px}
+.lede{font-size:1.2rem;color:var(--muted);margin-top:18px}
+.hero{padding-top:48px}
+.hero-art{margin-top:28px;display:flex;gap:14px;flex-wrap:wrap}
+.tile{flex:1 1 220px;background:var(--surface);border:2px solid var(--line);border-radius:14px;padding:12px;text-align:center}
+.tile svg{width:100%;max-width:200px;height:auto}
+.tile b{display:block;margin-top:6px}
+.tile span{font-size:.9rem;color:var(--muted)}
+.tile.neg{border-color:var(--no)}.tile.pos{border-color:var(--yes)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
+.box.fp{border-left:6px solid var(--no)}.box.fn{border-left:6px solid var(--honey)}
+.loop{list-style:none;padding:0;margin:0;counter-reset:s}
+.loop li{counter-increment:s;display:grid;grid-template-columns:44px 1fr;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.loop li::before{content:counter(s);width:36px;height:36px;border-radius:50%;background:var(--honey);color:#1b1503;font:800 1rem "Bricolage Grotesque",sans-serif;display:grid;place-items:center}
+.loop li.key::before{background:var(--no);color:#fff}
+.loop b{display:block}
+pre{background:var(--code);color:var(--codeink);border-radius:10px;padding:16px;overflow-x:auto;font:14px/1.55 ui-monospace,Menlo,Consolas,monospace;margin:0 0 14px}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em;background:var(--honey-soft);padding:1px 5px;border-radius:4px}
+pre code{background:none;padding:0}
+.hl{color:#f6c453}.dim{color:#7f9a88}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:560px;background:var(--surface);border:1px solid var(--line)}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top;font-size:.97rem}
+th{background:var(--honey-soft);font-family:"Bricolage Grotesque",sans-serif}
+.sim{background:var(--surface);border:2px solid var(--line);border-radius:14px;padding:18px}
+.sim-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.score{font-weight:600}
+.scene{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+.scene svg{width:220px;max-width:100%;height:auto;border-radius:10px;background:#cfd8d2;flex:none}
+.scene .txt{flex:1 1 240px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+button{font:600 1rem "Source Sans 3",system-ui,sans-serif;padding:10px 14px;border-radius:8px;border:2px solid var(--ink);background:var(--surface);color:var(--ink);cursor:pointer;min-height:44px}
+button:hover{background:var(--honey-soft)}
+button:focus-visible,summary:focus-visible{outline:3px solid var(--honey);outline-offset:2px}
+button:disabled{opacity:.55;cursor:default}
+.fb{margin-top:14px;padding:14px;border-radius:10px;display:none}
+.fb.show{display:block}.fb.ok{background:var(--yes-soft)}.fb.bad{background:var(--no-soft)}
+.fb p{margin:0 0 8px}.fb pre{margin:8px 0 0}
+.next{margin-top:12px;background:var(--honey);color:#1b1503;border-color:var(--honey)}
+details{background:var(--surface);border:1px solid var(--line);border-radius:10px;margin-bottom:10px}
+summary{cursor:pointer;padding:14px 16px;font-weight:600;list-style:none;display:flex;gap:10px;align-items:baseline}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"✗";color:var(--no);font-weight:800}
+details[open] summary::before{content:"✓";color:var(--yes)}
+details div{padding:0 16px 14px}
+details p{margin:0 0 8px}
+.recap{background:var(--honey-soft);border-radius:12px;padding:20px}
+.recap ul{margin:0;padding-left:20px}.recap li{margin-bottom:6px}
+@media (prefers-reduced-motion:no-preference){.fb.show{animation:pop .25s ease-out}@keyframes pop{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}}
+</style>
+</head>
+<body>
+<main>
+
+<section class="hero">
+<h1>Teaching a model what is not a bee</h1>
+<p class="lede">Hard-negative mining means finding the things your detector wrongly calls a bee, confirming they are not bees, and training on them as examples of “nothing here.”</p>
+<div class="hero-art" aria-hidden="false">
+ <div class="tile pos"><svg viewBox="0 0 200 140" role="img" aria-label="A bee on a flower"><rect width="200" height="140" fill="#cfd8d2"/><circle cx="100" cy="95" r="34" fill="#f5c400"/><circle cx="100" cy="95" r="14" fill="#e08a00"/><ellipse cx="100" cy="52" rx="26" ry="16" fill="#3a2a10"/><rect x="88" y="38" width="7" height="28" fill="#f2b705"/><rect x="104" y="38" width="7" height="28" fill="#f2b705"/><ellipse cx="82" cy="36" rx="14" ry="8" fill="#fff" opacity=".7"/><rect x="62" y="22" width="76" height="60" fill="none" stroke="#2b7a4b" stroke-width="3"/></svg><b>Bee</b><span>Positive: labeled with a box</span></div>
+ <div class="tile neg"><svg viewBox="0 0 200 140" role="img" aria-label="A yellow flower with no bee"><rect width="200" height="140" fill="#cfd8d2"/><g fill="#f5c400"><ellipse cx="100" cy="42" rx="14" ry="26"/><ellipse cx="100" cy="98" rx="14" ry="26"/><ellipse cx="72" cy="70" rx="26" ry="14"/><ellipse cx="128" cy="70" rx="26" ry="14"/></g><circle cx="100" cy="70" r="20" fill="#e08a00"/></svg><b>Flower, no bee</b><span>Hard negative: no label at all</span></div>
+</div>
+</section>
+
+<section>
+<h2>Two ways a detector can be wrong</h2>
+<div class="cols">
+ <div class="box fp"><h3>False positive</h3><p>No bee is there, but the model says “bee.” Hard-negative mining fixes this one.</p></div>
+ <div class="box fn"><h3>False negative</h3><p>A bee is there, but the model misses it. You fix this by labeling the bee, which gives a hard positive.</p></div>
+</div>
+</section>
+
+<section>
+<h2>Easy negatives vs. hard negatives</h2>
+<p>A negative is any image or region with no bee. What matters is how convincingly it fools the model.</p>
+<div class="cols">
+ <div class="box"><h3>Easy negative</h3><p>Blue sky, concrete, a car. The model already scores it near zero, so training on it teaches almost nothing.</p></div>
+ <div class="box"><h3>Hard negative</h3><p>A yellow flower, a hoverfly, a wasp-striped pattern. The model gives it a high bee score, so correcting it teaches a lot.</p></div>
+</div>
+<p style="margin-top:14px">Why a flower? It shares yellow-orange color and a granular texture with a bee, and bees appear on flowers in nearly every positive photo. A model can drift into learning “yellow blob means bee” instead of wings, legs, antennae, and body segments.</p>
+</section>
+
+<section>
+<h2>The mining loop</h2>
+<ol class="loop">
+ <li><div><b>Train a first model</b>Bees as positives, random backgrounds as negatives.</div></li>
+ <li class="key"><div><b>Run it on images with no bees</b>Use a large pool of meadows, gardens, flowers, insects.</div></li>
+ <li class="key"><div><b>Collect the false detections</b>Everything it calls a bee that is not one. This digging step is the “mining.”</div></li>
+ <li><div><b>Verify by eye</b>Make sure each one truly contains no bee.</div></li>
+ <li><div><b>Add them to the dataset as background</b>Image kept, no label for the false detection.</div></li>
+ <li><div><b>Retrain, then repeat if needed</b>The model learns the line between a bee and a bee lookalike.</div></li>
+</ol>
+</section>
+
+<section>
+<h2>What a hard negative looks like on disk</h2>
+<p>Hard negatives are images whose label file has nothing in it. Hard positives look like any normal positive.</p>
+<pre><code>dataset/
+├── images/
+│   ├── bee_001.jpg          <span class="dim"># positive</span>
+│   ├── bee_002.jpg          <span class="dim"># hard positive (missed bee, now labeled)</span>
+│   └── flower_hn_001.jpg    <span class="dim"># hard negative</span>
+└── labels/
+    ├── bee_001.txt          <span class="hl">0 0.52 0.41 0.30 0.28</span>
+    ├── bee_002.txt          <span class="hl">0 0.33 0.60 0.22 0.25</span>
+    └── flower_hn_001.txt    <span class="dim"># EMPTY (0 bytes)</span></code></pre>
+<p>If a photo has a real bee and a flower the model flagged, the label file holds only the bee line. The flower becomes a hard negative simply by being left unlabeled.</p>
+</section>
+
+<section>
+<h2>Try it: be the reviewer</h2>
+<p>The model has run on new images. For each one, choose what you would do during review.</p>
+<div class="sim" id="sim">
+ <div class="sim-top"><b id="count">Image 1 of 5</b><span class="score" id="score">Score: 0</span></div>
+ <div class="scene"><svg id="scene" viewBox="0 0 220 150" role="img" aria-label="Scene"></svg>
+  <div class="txt"><p id="desc"></p>
+   <div class="btns" id="btns">
+    <button data-a="accept">Accept detection</button>
+    <button data-a="reject">Reject detection</button>
+    <button data-a="annotate">Annotate missed bee</button>
+   </div></div></div>
+ <div class="fb" id="fb" aria-live="polite"></div>
+</div>
+</section>
+
+<section>
+<h2>Terms people mix up</h2>
+<div class="tablewrap"><table>
+<tr><th>Term</th><th>What it is</th><th>What you do</th></tr>
+<tr><td>True positive</td><td>Model boxes a real bee</td><td>Accept</td></tr>
+<tr><td>False positive</td><td>Model boxes something that is not a bee</td><td>Reject it</td></tr>
+<tr><td>Hard negative</td><td>A false positive you kept as background after rejecting it</td><td>Leave unlabeled</td></tr>
+<tr><td>False negative</td><td>A bee the model missed</td><td>Annotate it</td></tr>
+<tr><td>Hard positive</td><td>A missed or low-confidence bee, now labeled</td><td>Label it normally</td></tr>
+<tr><td>Easy negative</td><td>Background the model never confuses</td><td>Add some, but they teach little</td></tr>
+<tr><td>Negative image</td><td>A whole image with no bees (empty label file)</td><td>Valid; may be easy or hard</td></tr>
+</table></div>
+</section>
+
+<section>
+<h2>Common confusions</h2>
+<p>Open each one to see why it is wrong.</p>
+<details><summary>“A bee the model missed is a hard negative.”</summary><div><p>No. A missed bee is a false negative, and once labeled it is a hard positive. Hard negatives come only from wrong detections.</p></div></details>
+<details><summary>“An empty label file means the image is ignored.”</summary><div><p>The image is still used. In YOLO-style training an empty or missing label file means “everything here is background,” and the model is penalized for predicting a bee there.</p></div></details>
+<details><summary>“Any background image is a hard negative.”</summary><div><p>Hardness comes from the model’s behavior, not the file format. Sky and a wall have the same empty label file as a flower, but they are easy negatives. A flower is only truly hard if the model fires on it.</p></div></details>
+<details><summary>“More hard negatives is always better.”</summary><div><p>Too many can make the model timid, so it starts missing real bees. A common rule of thumb is a minority share of the dataset, such as 10 to 30 percent, then check recall on a validation set.</p></div></details>
+<details><summary>“Rejected detections can stay in an image that also has unlabeled real bees.”</summary><div><p>Dangerous. If a real bee is left unlabeled, it counts as background and teaches the model to ignore real bees. Check every hard-negative image carefully.</p></div></details>
+<details><summary>“Data augmentation gives me hard negatives.”</summary><div><p>Flips, crops, and color shifts change images you already have. Hard negatives are new, confusing content the model actually got wrong.</p></div></details>
+<details><summary>“This is the same as focal loss or OHEM.”</summary><div><p>Related idea, different place. Focal loss and OHEM (online hard example mining) re-weight or select hard examples inside the training loop. Hard-negative mining as described here builds the dataset: you find the failures, verify them, and add them to the training set.</p></div></details>
+<details><summary>“A hard negative has to be a flower.”</summary><div><p>No. It is whatever fools your model: a hoverfly, a wasp, a yellow leaf, a dot of pollen on a petal, a striped fabric. Let the model’s mistakes tell you.</p></div></details>
+</section>
+
+<section>
+<div class="recap">
+<h2>Recap</h2>
+<ul>
+<li>False positive: model says “bee” where there is none.</li>
+<li>Hard negatives are bee lookalikes that fool the model, kept as unlabeled background.</li>
+<li>Hard positives are missed bees you labeled during review.</li>
+<li>Mine them from bee-free images, verify, add, retrain.</li>
+<li>Result: the model learns what a bee is, not just what a bee usually sits on.</li>
+</ul>
+</div>
+</section>
+
+</main>
+<script>
+(function(){
+var P='#f5c400';
+function bee(x,y,s){return '<g transform="translate('+x+','+y+') scale('+s+')"><ellipse cx="0" cy="0" rx="26" ry="15" fill="#3a2a10"/><rect x="-12" y="-14" width="7" height="28" fill="#f2b705"/><rect x="4" y="-14" width="7" height="28" fill="#f2b705"/><ellipse cx="-4" cy="-18" rx="14" ry="8" fill="#fff" opacity=".7"/></g>'}
+function fly(x,y){return '<g transform="translate('+x+','+y+')"><ellipse rx="24" ry="9" fill="#4a3a14"/><rect x="-10" y="-9" width="5" height="18" fill="#e9c02a"/><rect x="4" y="-9" width="5" height="18" fill="#e9c02a"/><ellipse cx="-2" cy="-14" rx="22" ry="7" fill="#fff" opacity=".6"/><circle cx="24" cy="0" r="9" fill="#2a2210"/></g>'}
+function flower(x,y,r){return '<g fill="'+P+'"><ellipse cx="'+x+'" cy="'+(y-r)+'" rx="'+r*.5+'" ry="'+r+'"/><ellipse cx="'+x+'" cy="'+(y+r)+'" rx="'+r*.5+'" ry="'+r+'"/><ellipse cx="'+(x-r)+'" cy="'+y+'" rx="'+r+'" ry="'+r*.5+'"/><ellipse cx="'+(x+r)+'" cy="'+y+'" rx="'+r+'" ry="'+r*.5+'"/></g><circle cx="'+x+'" cy="'+y+'" r="'+r*.55+'" fill="#e08a00"/>'}
+function box(x,y,w,h,c,l){return '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="none" stroke="'+c+'" stroke-width="3"/><text x="'+x+'" y="'+(y-5)+'" font-size="12" fill="'+c+'" font-family="sans-serif" font-weight="700">'+l+'</text>'}
+var cases=[
+{svg:bee(110,70,1.3)+flower(110,115,26)+box(70,45,80,50,'#2b7a4b','bee 0.91'),
+ desc:'The model draws a box on a real bee sitting on a flower and gives it 0.91.',
+ right:'accept',ok:'Correct. A true positive. Keep the box.',code:'0 0.50 0.46 0.36 0.33',
+ why:'Nothing to fix here. Accept it and move on.'},
+{svg:flower(110,75,38)+box(66,31,88,88,'#b8402c','bee 0.78'),
+ desc:'The model draws a box on a yellow flower and gives it 0.78. There is no bee anywhere in the image.',
+ right:'reject',ok:'Correct. Reject it. This is a hard negative.',code:'(empty file)',
+ why:'The image stays in the dataset with an empty label file, so the model learns “yellow flower = background.”'},
+{svg:flower(110,95,40)+bee(120,48,.9)+'<text x="12" y="22" font-size="12" fill="#18271f" font-family="sans-serif">no detections</text>',
+ desc:'The model found nothing, but a bee is clearly hiding on the flower’s edge.',
+ right:'annotate',ok:'Correct. Annotate the missed bee. This is a hard positive.',code:'0 0.55 0.32 0.24 0.20',
+ why:'It was a false negative. Once labeled, it becomes a hard positive for retraining.'},
+{svg:fly(110,75)+box(76,56,68,38,'#b8402c','bee 0.64'),
+ desc:'The model draws a box on a hoverfly (it has stripes but is not a bee) and gives it 0.64.',
+ right:'reject',ok:'Correct. Reject it. A striped lookalike is a great hard negative.',code:'(empty file)',
+ why:'Lookalike insects are exactly what the model needs to separate from bees.'},
+{svg:flower(70,95,30)+bee(150,50,1)+box(40,65,60,60,'#b8402c','bee 0.55')+box(112,33,80,36,'#2b7a4b','bee 0.88'),
+ desc:'Two boxes: the flower center (0.55) and a real bee (0.88). What do you do with the flower box?',
+ right:'reject',ok:'Correct. Reject the flower box and keep the bee box.',code:'0 0.68 0.33 0.36 0.24',
+ why:'The label file holds only the bee line. The flower is a hard negative by omission, because it is left unlabeled.'}
+];
+var i=0,score=0,done=false;
+var $=function(id){return document.getElementById(id)};
+function load(){done=false;var c=cases[i];$('count').textContent='Image '+(i+1)+' of '+cases.length;$('score').textContent='Score: '+score;
+ $('scene').innerHTML='<rect width="220" height="150" fill="#cfd8d2"/>'+c.svg;$('desc').textContent=c.desc;
+ $('fb').className='fb';$('fb').innerHTML='';
+ Array.prototype.forEach.call($('btns').children,function(b){b.disabled=false});$('btns').style.display='flex'}
+$('btns').addEventListener('click',function(e){var a=e.target.getAttribute&&e.target.getAttribute('data-a');if(!a||done)return;
+ done=true;var c=cases[i],good=a===c.right;if(good)score++;
+ Array.prototype.forEach.call($('btns').children,function(b){b.disabled=true});
+ var h='<p><b>'+(good?c.ok:'Not quite. The right move here was: '+({accept:'accept the detection',reject:'reject the detection',annotate:'annotate the missed bee'})[c.right]+'.')+'</b></p><p>'+c.why+'</p><pre><code>label file: '+c.code+'</code></pre>';
+ var last=i===cases.length-1;
+ h+='<button class="next" id="nx">'+(last?'See result':'Next image')+'</button>';
+ var fb=$('fb');fb.className='fb show '+(good?'ok':'bad');fb.innerHTML=h;
+ $('score').textContent='Score: '+score;
+ $('nx').onclick=function(){if(last){i=0;fb.className='fb show ok';fb.innerHTML='<p><b>Final score: '+score+' of '+cases.length+'.</b></p><p>Rule to remember: reject wrong detections (hard negatives), annotate missed bees (hard positives).</p><button class="next" id="rs">Play again</button>';$('btns').style.display='none';$('rs').onclick=function(){score=0;i=0;load()}}else{i++;load()}}});
+load();
+})();
+</script>
+</body>
+</html>
