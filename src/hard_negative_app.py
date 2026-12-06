@@ -2,7 +2,6 @@
 
 import csv
 import colorsys
-import fcntl
 import hashlib
 import importlib.util
 import json
@@ -20,6 +19,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 import cv2
+from filelock import FileLock, Timeout
 import imageio_ffmpeg
 import numpy as np
 import streamlit as st
@@ -135,17 +135,23 @@ def _clear_session_data(session_id: str, lock_held: bool = False) -> None:
     if lock_held:
         shutil.rmtree(directory)
         return
-    lock_path = directory / ".lock"
-    with lock_path.open("a") as lock_file:
-        try:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return
-        shutil.rmtree(directory)
+    try:
+        with _session_file_lock(session_id, timeout=0):
+            shutil.rmtree(directory)
+    except Timeout:
+        return
 
 
 def _session_directory(session_id: str) -> Path:
     return SESSION_ROOT / uuid.UUID(session_id).hex
+
+
+def _session_file_lock(session_id: str, timeout: float = -1) -> FileLock:
+    # Keep locks outside session directories so Windows can remove them while locked.
+    lock_directory = SESSION_ROOT / ".locks"
+    lock_directory.mkdir(parents=True, exist_ok=True)
+    lock_path = lock_directory / f"{uuid.UUID(session_id).hex}.lock"
+    return FileLock(lock_path, timeout=timeout)
 
 
 def _touch_session(session_id: str) -> None:
@@ -158,15 +164,13 @@ def _touch_session(session_id: str) -> None:
 def _session_access(session_id: str) -> Iterator[None]:
     directory = _session_directory(session_id)
     directory.mkdir(parents=True, exist_ok=True)
-    with (directory / ".lock").open("a") as lock_file:
-        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+    with _session_file_lock(session_id):
         _touch_session(session_id)
         try:
             yield
         finally:
             if directory.is_dir():
                 _touch_session(session_id)
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 def _cleanup_abandoned_sessions(now: float | None = None) -> int:
@@ -181,18 +185,15 @@ def _cleanup_abandoned_sessions(now: float | None = None) -> int:
             uuid.UUID(directory.name)
         except ValueError:
             continue
-        lock_path = directory / ".lock"
-        with lock_path.open("a") as lock_file:
-            try:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                continue
-            activity_path = directory / ".activity"
-            last_active = activity_path.stat().st_mtime if activity_path.exists() else directory.stat().st_mtime
-            if current_time - last_active > SESSION_MAX_AGE_SECONDS:
-                shutil.rmtree(directory)
-                removed += 1
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        try:
+            with _session_file_lock(directory.name, timeout=0):
+                activity_path = directory / ".activity"
+                last_active = activity_path.stat().st_mtime if activity_path.exists() else directory.stat().st_mtime
+                if current_time - last_active > SESSION_MAX_AGE_SECONDS:
+                    shutil.rmtree(directory)
+                    removed += 1
+        except Timeout:
+            continue
     return removed
 
 
