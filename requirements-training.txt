@@ -1,0 +1,4 @@
+-r requirements.txt
+
+# Optional Weights & Biases integration used by the training scripts.
+wandb>=0.28,<1

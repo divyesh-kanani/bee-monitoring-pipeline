@@ -1,9 +1,9 @@
 # Bee detection and tracking
 
-The pipeline uses the existing Ultralytics ByteTrack implementation and keeps
-model inference separate from tracking through a shared detection record.
-Ultralytics, RF-DETR, OpenCV, PyYAML, NumPy, and `imageio-ffmpeg` are already
-listed in the repository's `requirements.txt`.
+The pipeline uses Ultralytics ByteTrack and keeps model inference separate from
+tracking through a shared detection record. YOLO, OpenCV, PyYAML, NumPy, and
+`imageio-ffmpeg` are installed by the root `requirements.txt`. RF-DETR is
+optional; install it with `requirements-rfdetr.txt` if needed.
 
 ## Use tracking from the dashboard
 
@@ -18,8 +18,8 @@ tracking summary. Tracking processes every frame in the selected time range.
 
 Edit [`config.yaml`](config.yaml) to select the model, weights, video, and
 detection/tracking/video settings. Relative paths are resolved from the
-repository root. The default configuration uses the included YOLO weights and
-an existing sample video.
+repository root. Model weights and sample videos are not included; download or
+provide a checkpoint and video, then update `weights` and `video.input_path`.
 
 ```bash
 python tracking/main.py

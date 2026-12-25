@@ -75,7 +75,10 @@ You can download the pretrained weights from Google Drive.
 | YOLO26x | https://drive.google.com/file/d/1guemxRUqqwk9p6cDBaxCtWghELpJboAN/view?usp=sharing |
 | RF-DETR | https://drive.google.com/file/d/1wIGSBCD4cjMfEY9hkn5lLV-aDT988RE1/view?usp=sharing |
 
-After downloading, place the weights inside the `models/` directory.
+Model weights are not included. The dashboard starts without them; upload a
+downloaded checkpoint in **Detection** mode when you want to run inference.
+For the standalone tracking script, place YOLO weights at the path configured
+in `tracking/config.yaml` (the default is `models/yolo26x.pt`).
 
 ```
 models/
@@ -88,19 +91,55 @@ models/
 
 ### Quick start
 
+Use 64-bit Python 3.12. Clone the repository, then run the commands for your
+terminal from the repository folder. They use `.venv` directly, so activation
+is not required.
+
+**Windows PowerShell**
+
+```powershell
+git clone https://github.com/divyesh-kanani/bee-monitoring-pipeline.git
+Set-Location bee-monitoring-pipeline
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run src\hard_negative_app.py
+```
+
+**Linux/macOS**
+
 ```bash
-cd "/media/data40/vs code/CLG/MORO research/bee-monitoring-pipeline"
-python -m venv .venv
-. .venv/bin/activate
-pip install -r requirements.txt
-streamlit run src/hard_negative_app.py
+git clone https://github.com/divyesh-kanani/bee-monitoring-pipeline.git
+cd bee-monitoring-pipeline
+python3.12 -m venv .venv
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m streamlit run src/hard_negative_app.py
 ```
 
-Open:
+Open `http://127.0.0.1:8501`. The default install supports YOLO inference and
+tracking. To enable the optional RF-DETR backend, install its extra in the same
+environment before starting the app:
 
-```text
-http://127.0.0.1:8501
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-rfdetr.txt
 ```
+
+On Linux/macOS, use `.venv/bin/python -m pip install -r requirements-rfdetr.txt`.
+Training also requires `requirements-training.txt`:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-training.txt
+```
+
+On Linux/macOS, use `.venv/bin/python -m pip install -r requirements-training.txt`.
+RF-DETR training needs both optional files. The training entry points are
+`src/Train/train.py` (YOLO) and `src/Train/rfdetr_train.py` (RF-DETR). Update
+their dataset and checkpoint paths for your machine before running them.
+
+To use a GPU, install the PyTorch build matching your operating system and CUDA
+version from the [official PyTorch selector](https://pytorch.org/get-started/locally/).
+The default dependency install can run on CPU.
 
 Choose **Detection** for normal inference or **Hard-negative mining** for annotation
 review. Upload YOLO `.pt` weights or RF-DETR `.pth` weights, then select your videos.
@@ -228,59 +267,6 @@ The models were compared based on:
 
 ---
 
-## 🚀 Installation
-
-Clone the repository
-
-```bash
-git clone https://github.com/yourusername/bee-monitoring-pipeline.git
-cd bee-monitoring-pipeline
-```
-
-Create virtual environment
-
-```bash
-python -m venv venv
-```
-
-Activate
-
-Linux/macOS
-
-```bash
-source venv/bin/activate
-```
-
-Windows
-
-```bash
-venv\Scripts\activate
-```
-
-Install dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
----
-
-## 📊 Training
-
-Example for YOLO
-
-```bash
-python train.py
-```
-
-Example for RF-DETR
-
-```bash
-python train_rfdetr.py
-```
-
----
-
 ## 📈 Evaluation Metrics
 
 The models are evaluated using:
@@ -301,27 +287,6 @@ The models are evaluated using:
 | Ground Truth | Prediction |
 |--------------|------------|
 | Image | Image |
-
----
-
-## 📁 Repository Structure
-
-```
-bee-monitoring-pipeline
-│
-├── configs
-├── datasets
-├── demo
-├── docs
-├── models
-├── notebooks
-├── results
-├── scripts
-├── src
-├── requirements.txt
-├── README.md
-└── LICENSE
-```
 
 ---
 
